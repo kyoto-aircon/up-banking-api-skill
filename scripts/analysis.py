@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta
+from html import escape
 
 
 INTERNAL_TRANSFER_RE = re.compile(
@@ -142,7 +143,7 @@ def cmd_widget(days=30):
         bars_html += (
             '<div style="margin:6px 0">'
             '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:2px">'
-            '<span style="color:var(--muted-foreground)">' + name + "</span>"
+            '<span style="color:var(--muted-foreground)">' + escape(name) + "</span>"
             "<span>$" + "{:.2f}".format(amt) + ' <span style="color:var(--muted-foreground)">'
             "(" + "{:.0f}".format(pct) + "%)</span></span></div>"
             '<div style="height:8px;background:var(--border);border-radius:4px;overflow:hidden">'

@@ -8,6 +8,8 @@ import sys
 import tempfile
 import urllib.request
 import urllib.error
+from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 BASE = "https://api.up.com.au/api/v1"
 
@@ -50,8 +52,9 @@ def _req_paginated(path: str, limit: int = 1000, use_cache: bool = True) -> list
 
     cache = None
     if use_cache:
-        cache_dir = os.path.join(tempfile.gettempdir(), "up-api-cache")
-        os.makedirs(cache_dir, exist_ok=True)
+        cache_dir = os.path.join(os.path.expanduser("~"), ".cache", "up-banking-api")
+        os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+        os.chmod(cache_dir, 0o700)
         cache_key = hashlib.sha256((path + f":{limit}").encode()).hexdigest()[:16]
         cache = os.path.join(cache_dir, cache_key)
         age = time.time() - os.path.getmtime(cache) if os.path.exists(cache) else None
@@ -77,8 +80,15 @@ def _req_paginated(path: str, limit: int = 1000, use_cache: bool = True) -> list
     all_data = all_data[:limit]
 
     if use_cache and cache:
-        with open(cache, "w") as f:
-            json.dump(all_data, f)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cache))
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(all_data, f)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, cache)
+        except BaseException:
+            os.unlink(tmp)
+            raise
     return all_data
 
 
@@ -97,18 +107,28 @@ def _cmd_accounts_json(account_id=None, since=None, until=None, category=None,
                       status=None, page_size=100, limit=1000, use_cache=True, json_output=False):
     """Fetch transactions with filters, following pagination."""
     path = f"/accounts/{account_id}/transactions" if account_id else "/transactions"
-    params = []
+
+    def _day_bound_utc(date_str, end_of_day):
+        try:
+            d = datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            print(f"error: date must be YYYY-MM-DD, got '{date_str}'", file=sys.stderr)
+            sys.exit(1)
+        if end_of_day:
+            d = d.replace(hour=23, minute=59, second=59)
+        return d.astimezone().astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    params = {}
     if since:
-        params.append(f"filter%5Bsince%5D={since}T00:00:00%2B10:00")
+        params["filter[since]"] = _day_bound_utc(since, False)
     if until:
-        params.append(f"filter%5Buntil%5D={until}T23:59:59%2B10:00")
+        params["filter[until]"] = _day_bound_utc(until, True)
     if category:
-        params.append(f"filter%5Bcategory%5D={category}")
+        params["filter[category]"] = category
     if status:
-        params.append(f"filter%5Bstatus%5D={status}")
-    params.append(f"page%5Bsize%5D={page_size}")
-    param_str = "&".join(params)
-    path = path + "?" + param_str
+        params["filter[status]"] = status
+    params["page[size]"] = page_size
+    path = path + "?" + urlencode(params)
 
     data = _req_paginated(path, limit=limit, use_cache=use_cache)
     if json_output:
