@@ -69,7 +69,7 @@ was a shared rent payment, whatever Up labelled it. Booking it is still a judgem
 | `categories` | — | table: id, name |
 | `webhooks` | — | table: id, url, active |
 
-Pass `--json` to `accounts`, `account`, `transactions`, or `categories` to get the full JSON:API resource objects instead of formatted tables. Pipe through `jq` or use the analysis script for spending breakdowns:
+Pass `--json` to `accounts`, `account`, `transactions`, `notes`, `categories`, or `webhooks` to get the full JSON:API resource objects instead of formatted tables. Pipe through `jq` or use the analysis script for spending breakdowns:
 
 ```bash
 # Spending summary by category (excludes internal transfers)
@@ -85,7 +85,7 @@ The widget command outputs a `::preview{file=...}` directive. In the Hermes desk
 
 - **Amount sign**: negative = money out (debit), positive = money in (credit).
 - **`message` is user-written, not bank data.** See the section above — it is the field that names the real vendor, and the one a terse table hides.
-- **Internal transfers** between the user's own accounts appear as transactions and **must be excluded** from spending/income/savings math. The analysis script excludes these automatically via a regex matching `Transfer from/to`, `Cover from/to`, `Quick save transfer from/to`, `Round Up`, `Final interest payment from`. Each transfer appears on **both legs**, so the excluded row count runs about double the number of transfers.
+- **Internal transfers** between the user's own accounts appear as transactions and **must be excluded** from spending/income/savings math. The analysis script excludes these automatically via a regex matching `Transfer from/to`, `Cover from/to`, `Forward from/to`, `Auto Transfer from/to`, `Quick save transfer from/to`, `Round Up`, `Final interest payment from`. Each transfer appears on **both legs**, so the excluded row count runs about double the number of transfers.
 - **2Up / joint accounts**: global `transactions` (without `--account-id`) includes both individual AND joint (2Up) accounts. When breaking down expenses be aware joint household bills will appear. Use `--account-id <id>` to isolate.
 - **Categories are hierarchical**: parent (e.g. `home`, `good-life`) -> children (e.g. `groceries`, `eating-out`). Transactions carry a `category` slug; parent relationship is available in the full JSON.
 - **Up's categories are not accounting categories.** A category name can misdescribe what a transaction actually was — an `investments` row may be a capital movement rather than an expense. Re-categorise on the working papers rather than echoing Up's labels into a report.
@@ -103,7 +103,7 @@ python scripts/up_client.py transactions --no-cache
 python scripts/up_client.py notes
 ```
 
-Responses are cached 15 minutes to avoid rate limits. Pass `--no-cache` to force fresh data.
+Responses are cached 15 minutes under the per-user `~/.cache/up-banking-api/` directory (files `0600`) to avoid rate limits. Pass `--no-cache` to force fresh data.
 
 Note that `--page-size` sets the page size **per request**; it is not a cap on results. The
 helper follows `links.next` up to `--limit`. Rows come back ordered by `createdAt`, not

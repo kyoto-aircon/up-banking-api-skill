@@ -38,11 +38,14 @@ def _req(path: str) -> dict:
     url = BASE + path
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {tok}"})
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:
         body = e.read().decode()
         print(f"error: HTTP {e.code} — {body}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        print(f"error: request failed — {e.reason}", file=sys.stderr)
         sys.exit(1)
 
 
@@ -68,11 +71,14 @@ def _req_paginated(path: str, limit: int = 1000, use_cache: bool = True) -> list
     while next_url and len(all_data) < limit:
         req = urllib.request.Request(next_url, headers={"Authorization": f"Bearer {tok}"})
         try:
-            with urllib.request.urlopen(req) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 resp_data = json.loads(resp.read())
         except urllib.error.HTTPError as e:
             body = e.read().decode()
             print(f"error: HTTP {e.code} — {body}", file=sys.stderr)
+            sys.exit(1)
+        except urllib.error.URLError as e:
+            print(f"error: request failed — {e.reason}", file=sys.stderr)
             sys.exit(1)
         all_data.extend(resp_data.get("data", []))
         next_url = resp_data.get("links", {}).get("next") or ""
@@ -103,7 +109,7 @@ def _cmd_accounts(json_output=False, use_cache=True):
         print(f"{acct['id']:36s}  {a['displayName']:20s}  ${bal:>8}  {a['accountType']}")
 
 
-def _cmd_accounts_json(account_id=None, since=None, until=None, category=None,
+def _cmd_transactions(account_id=None, since=None, until=None, category=None,
                       status=None, page_size=100, limit=1000, use_cache=True, json_output=False):
     """Fetch transactions with filters, following pagination."""
     path = f"/accounts/{account_id}/transactions" if account_id else "/transactions"
@@ -149,7 +155,7 @@ def cmd_ping():
     print(f"pong — {mid}")
 
 
-def cmd_notes(use_cache=True):
+def cmd_notes(use_cache=True, json_output=False):
     """List transactions carrying a user note (the `message` field).
 
     `message` is the account holder's own annotation from the Up app, not bank
@@ -160,6 +166,9 @@ def cmd_notes(use_cache=True):
     """
     data = _req_paginated("/transactions?page%5Bsize%5D=100", limit=1000, use_cache=use_cache)
     rows = [t for t in data if (t["attributes"].get("message") or "").strip()]
+    if json_output:
+        print(json.dumps(rows, indent=2))
+        return
     if not rows:
         print("(no transactions carry a note)")
         return
@@ -240,8 +249,8 @@ if __name__ == "__main__":
         print(f"Type:     {a['accountType']}")
         print(f"Created:  {a['createdAt'][:10]}")
     elif cmd == "transactions":
-        _cmd_accounts_json(account_id, since, until, category, status,
-                         page_size, limit, use_cache, json_output)
+        _cmd_transactions(account_id, since, until, category, status,
+                          page_size, limit, use_cache, json_output)
     elif cmd == "categories":
         data = _req_paginated("/categories", limit=200, use_cache=use_cache)
         if json_output:
@@ -250,12 +259,15 @@ if __name__ == "__main__":
             for cat in data:
                 print(f"{cat['id']:36s}  {cat['attributes'].get('name','')}")
     elif cmd == "notes":
-        cmd_notes(use_cache)
+        cmd_notes(use_cache, json_output)
     elif cmd == "webhooks":
         data = _req_paginated("/webhooks", limit=100, use_cache=use_cache)
-        for wh in data:
-            a = wh["attributes"]
-            print(f"{wh['id']:36s}  {a.get('url','')}  active={a.get('isActive', False)}")
+        if json_output:
+            print(json.dumps(data, indent=2))
+        else:
+            for wh in data:
+                a = wh["attributes"]
+                print(f"{wh['id']:36s}  {a.get('url','')}  active={a.get('isActive', False)}")
     else:
         print(f"error: unknown command '{cmd}'", file=sys.stderr)
         sys.exit(1)
