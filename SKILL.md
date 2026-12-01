@@ -145,13 +145,13 @@ of order against the settled date, so sort explicitly before any date-bounded re
 ### `notes`
 Every transaction carrying a non-empty `message`, with date, amount, status, category and
 description, followed by the note itself. This is the fast way to see the account holder's own
-annotations without dumping JSON.
+annotations without dumping JSON. Pass `--json` for the raw annotated resource objects.
 
 ### `categories`
 List all transaction categories with IDs.
 
 ### `webhooks`
-List registered webhook endpoints with their active status.
+List registered webhook endpoints with their active status. Pass `--json` for raw output.
 
 ### `analysis summary --days N`
 Spending breakdown by category — total in/out, net, top categories with percentages. Uses `--json` output internally.

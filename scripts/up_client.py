@@ -8,6 +8,8 @@ import sys
 import tempfile
 import urllib.request
 import urllib.error
+from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 BASE = "https://api.up.com.au/api/v1"
 
@@ -36,11 +38,14 @@ def _req(path: str) -> dict:
     url = BASE + path
     req = urllib.request.Request(url, headers={"Authorization": f"Bearer {tok}"})
     try:
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             return json.loads(resp.read())
     except urllib.error.HTTPError as e:
         body = e.read().decode()
         print(f"error: HTTP {e.code} — {body}", file=sys.stderr)
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        print(f"error: request failed — {e.reason}", file=sys.stderr)
         sys.exit(1)
 
 
@@ -50,8 +55,9 @@ def _req_paginated(path: str, limit: int = 1000, use_cache: bool = True) -> list
 
     cache = None
     if use_cache:
-        cache_dir = os.path.join(tempfile.gettempdir(), "up-api-cache")
-        os.makedirs(cache_dir, exist_ok=True)
+        cache_dir = os.path.join(os.path.expanduser("~"), ".cache", "up-banking-api")
+        os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+        os.chmod(cache_dir, 0o700)
         cache_key = hashlib.sha256((path + f":{limit}").encode()).hexdigest()[:16]
         cache = os.path.join(cache_dir, cache_key)
         age = time.time() - os.path.getmtime(cache) if os.path.exists(cache) else None
@@ -65,11 +71,14 @@ def _req_paginated(path: str, limit: int = 1000, use_cache: bool = True) -> list
     while next_url and len(all_data) < limit:
         req = urllib.request.Request(next_url, headers={"Authorization": f"Bearer {tok}"})
         try:
-            with urllib.request.urlopen(req) as resp:
+            with urllib.request.urlopen(req, timeout=30) as resp:
                 resp_data = json.loads(resp.read())
         except urllib.error.HTTPError as e:
             body = e.read().decode()
             print(f"error: HTTP {e.code} — {body}", file=sys.stderr)
+            sys.exit(1)
+        except urllib.error.URLError as e:
+            print(f"error: request failed — {e.reason}", file=sys.stderr)
             sys.exit(1)
         all_data.extend(resp_data.get("data", []))
         next_url = resp_data.get("links", {}).get("next") or ""
@@ -77,8 +86,15 @@ def _req_paginated(path: str, limit: int = 1000, use_cache: bool = True) -> list
     all_data = all_data[:limit]
 
     if use_cache and cache:
-        with open(cache, "w") as f:
-            json.dump(all_data, f)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cache))
+        try:
+            with os.fdopen(fd, "w") as f:
+                json.dump(all_data, f)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, cache)
+        except BaseException:
+            os.unlink(tmp)
+            raise
     return all_data
 
 
@@ -93,22 +109,32 @@ def _cmd_accounts(json_output=False, use_cache=True):
         print(f"{acct['id']:36s}  {a['displayName']:20s}  ${bal:>8}  {a['accountType']}")
 
 
-def _cmd_accounts_json(account_id=None, since=None, until=None, category=None,
+def _cmd_transactions(account_id=None, since=None, until=None, category=None,
                       status=None, page_size=100, limit=1000, use_cache=True, json_output=False):
     """Fetch transactions with filters, following pagination."""
     path = f"/accounts/{account_id}/transactions" if account_id else "/transactions"
-    params = []
+
+    def _day_bound_utc(date_str, end_of_day):
+        try:
+            d = datetime.strptime(date_str, "%Y-%m-%d")
+        except ValueError:
+            print(f"error: date must be YYYY-MM-DD, got '{date_str}'", file=sys.stderr)
+            sys.exit(1)
+        if end_of_day:
+            d = d.replace(hour=23, minute=59, second=59)
+        return d.astimezone().astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+    params = {}
     if since:
-        params.append(f"filter%5Bsince%5D={since}T00:00:00%2B10:00")
+        params["filter[since]"] = _day_bound_utc(since, False)
     if until:
-        params.append(f"filter%5Buntil%5D={until}T23:59:59%2B10:00")
+        params["filter[until]"] = _day_bound_utc(until, True)
     if category:
-        params.append(f"filter%5Bcategory%5D={category}")
+        params["filter[category]"] = category
     if status:
-        params.append(f"filter%5Bstatus%5D={status}")
-    params.append(f"page%5Bsize%5D={page_size}")
-    param_str = "&".join(params)
-    path = path + "?" + param_str
+        params["filter[status]"] = status
+    params["page[size]"] = page_size
+    path = path + "?" + urlencode(params)
 
     data = _req_paginated(path, limit=limit, use_cache=use_cache)
     if json_output:
@@ -129,7 +155,7 @@ def cmd_ping():
     print(f"pong — {mid}")
 
 
-def cmd_notes(use_cache=True):
+def cmd_notes(use_cache=True, json_output=False):
     """List transactions carrying a user note (the `message` field).
 
     `message` is the account holder's own annotation from the Up app, not bank
@@ -140,6 +166,9 @@ def cmd_notes(use_cache=True):
     """
     data = _req_paginated("/transactions?page%5Bsize%5D=100", limit=1000, use_cache=use_cache)
     rows = [t for t in data if (t["attributes"].get("message") or "").strip()]
+    if json_output:
+        print(json.dumps(rows, indent=2))
+        return
     if not rows:
         print("(no transactions carry a note)")
         return
@@ -220,8 +249,8 @@ if __name__ == "__main__":
         print(f"Type:     {a['accountType']}")
         print(f"Created:  {a['createdAt'][:10]}")
     elif cmd == "transactions":
-        _cmd_accounts_json(account_id, since, until, category, status,
-                         page_size, limit, use_cache, json_output)
+        _cmd_transactions(account_id, since, until, category, status,
+                          page_size, limit, use_cache, json_output)
     elif cmd == "categories":
         data = _req_paginated("/categories", limit=200, use_cache=use_cache)
         if json_output:
@@ -230,12 +259,15 @@ if __name__ == "__main__":
             for cat in data:
                 print(f"{cat['id']:36s}  {cat['attributes'].get('name','')}")
     elif cmd == "notes":
-        cmd_notes(use_cache)
+        cmd_notes(use_cache, json_output)
     elif cmd == "webhooks":
         data = _req_paginated("/webhooks", limit=100, use_cache=use_cache)
-        for wh in data:
-            a = wh["attributes"]
-            print(f"{wh['id']:36s}  {a.get('url','')}  active={a.get('isActive', False)}")
+        if json_output:
+            print(json.dumps(data, indent=2))
+        else:
+            for wh in data:
+                a = wh["attributes"]
+                print(f"{wh['id']:36s}  {a.get('url','')}  active={a.get('isActive', False)}")
     else:
         print(f"error: unknown command '{cmd}'", file=sys.stderr)
         sys.exit(1)

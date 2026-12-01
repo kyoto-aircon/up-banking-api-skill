@@ -6,9 +6,9 @@ import os
 import re
 import sys
 import subprocess
-import tempfile
 from collections import defaultdict
 from datetime import datetime, timedelta
+from html import escape
 
 
 INTERNAL_TRANSFER_RE = re.compile(
@@ -49,7 +49,7 @@ def _parse_amount(val):
 
 def cmd_summary(days=30):
     """Top spending categories and totals over the last N days."""
-    data = _fetch("transactions --page-size 100 --json")
+    data = _fetch("transactions --page-size 100 --limit 5000 --json")
     cutoff = datetime.now().astimezone() - timedelta(days=days)
     categories = defaultdict(lambda: {"count": 0, "total": 0.0})
     total_in = 0.0
@@ -100,7 +100,7 @@ def cmd_summary(days=30):
 
 def cmd_widget(days=30):
     """Generate an HTML spending breakdown widget for ::preview."""
-    data = _fetch("transactions --page-size 100 --json")
+    data = _fetch("transactions --page-size 100 --limit 5000 --json")
     cutoff = datetime.now().astimezone() - timedelta(days=days)
     categories = defaultdict(float)
     total_out = 0.0
@@ -142,7 +142,7 @@ def cmd_widget(days=30):
         bars_html += (
             '<div style="margin:6px 0">'
             '<div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:2px">'
-            '<span style="color:var(--muted-foreground)">' + name + "</span>"
+            '<span style="color:var(--muted-foreground)">' + escape(name) + "</span>"
             "<span>$" + "{:.2f}".format(amt) + ' <span style="color:var(--muted-foreground)">'
             "(" + "{:.0f}".format(pct) + "%)</span></span></div>"
             '<div style="height:8px;background:var(--border);border-radius:4px;overflow:hidden">'
@@ -161,8 +161,11 @@ def cmd_widget(days=30):
         + "</body></html>"
     )
 
-    path = os.path.join(tempfile.gettempdir(), "up-spending.html")
-    with open(path, "w") as f:
+    out_dir = os.path.join(os.path.expanduser("~"), ".cache", "up-banking-api")
+    os.makedirs(out_dir, mode=0o700, exist_ok=True)
+    path = os.path.join(out_dir, "up-spending.html")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
         f.write(html)
     print("::preview{file=\"" + path.replace("\\", "/") + "}")
     print("Widget written to " + path, file=sys.stderr)
@@ -181,7 +184,8 @@ if __name__ == "__main__":
             try:
                 days = max(1, int(sys.argv[idx + 1]))
             except ValueError:
-                pass
+                print("error: --days must be a number", file=sys.stderr)
+                sys.exit(1)
 
     if cmd == "summary":
         cmd_summary(days)
