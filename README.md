@@ -4,7 +4,7 @@
 
 Read-only access to [Up Bank](https://up.com.au) (Australian neobank) account data through their public REST API. Check balances, list transactions, categorise spending, manage tags, and set up webhooks — all from within a Hermes Agent session.
 
-> **Not the MCP server:** This skill uses Up's REST API directly — it is not for Up's official MCP server.
+> **Not the MCP server:** REST API + personal access token only. If you want Up's MCP server, go to mcp.up.com.au — we are the wrong project.
 
 ## Scope
 
