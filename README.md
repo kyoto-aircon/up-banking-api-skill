@@ -1,8 +1,10 @@
 # Up Banking API — Hermes Agent Skill
 
-> **AI-generated disclaimer:** This skill was developed with the assistance of an AI agent (Hermes Agent). It has been tested against the live Up API and verified working. Review the code before use, especially the credential-handling in `scripts/up_client.py`.
+> **AI-generated disclaimer:** Developed with AI assistance (Hermes Agent) and tested against the live Up API. Review the code before use — especially credential handling in `scripts/up_client.py`.
 
 Read-only access to [Up Bank](https://up.com.au) (Australian neobank) account data through their public REST API. Check balances, list transactions, categorise spending, manage tags, and set up webhooks — all from within a Hermes Agent session.
+
+> **Not the MCP server:** This skill calls Up's REST API directly with a personal access token. It is **not** for Up's official MCP server — if you're setting up the MCP server, this repo is not what you want.
 
 ## Scope
 
