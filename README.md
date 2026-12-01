@@ -1,6 +1,6 @@
 # Up Banking API — Hermes Agent Skill
 
-> **AI-generated disclaimer:** Developed with AI assistance (Hermes Agent) and tested against the live Up API. Review the code before use — especially credential handling in `scripts/up_client.py`.
+> **AI-generated disclaimer:** Developed with AI and tested against the live Up API. Review the code before use, **especially credential handling** in `scripts/up_client.py`.
 
 Read-only access to [Up Bank](https://up.com.au) (Australian neobank) account data through their public REST API. Check balances, list transactions, categorise spending, manage tags, and set up webhooks — all from within a Hermes Agent session.
 
